@@ -1,7 +1,14 @@
 package ui
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/arnaudmorin/gorrit/internal/gerrit"
 )
@@ -27,5 +34,103 @@ func TestIsAutomated(t *testing.T) {
 	}
 	if !isAutomated(by("Cinder Bot", "cinder-bot", ""), []string{"cinder bot"}) {
 		t.Fatal("configured bot name not matched")
+	}
+}
+
+// diffDetail is a detail model on the diff page of a change with a commit
+// message, one thread on f.py line 10 and a claude note on line 11.
+func diffDetail(t *testing.T, height int, srv string) detailModel {
+	t.Helper()
+	m := newDetail(gerrit.New(srv, "alice", "tok"), "", nil)
+	m.id = gerrit.ChangeID("p", 1)
+	m.change = &gerrit.ChangeInfo{Number: 1, CurrentRevision: "abc", CurrentRevisionNumber: 1, Revisions: map[string]gerrit.RevisionInfo{
+		"abc": {Number: 1, Commit: &gerrit.CommitInfo{Subject: "Cap the retry loop", Message: "Cap the retry loop\n\nBody line\n"}},
+	}}
+	m.threads = threads(map[string][]gerrit.CommentInfo{"f.py": {{ID: "c1", PatchSet: 1, Path: "f.py", Line: 10, Message: "why keep?", Unresolved: true}}})
+	m.reviews = newReviewStore("claude", "", "")
+	m.reviews.byID[m.id] = &aiReview{state: reviewDone, patchSet: 1, output: "f.py:11: off by one\nshould be >="}
+	m.width, m.height = 120, height
+	m.layout()
+	m.showDiff(0, parsePatch([]byte(samplePatch)))
+	return m
+}
+
+func click(m detailModel, line int) detailModel {
+	m.viewport.SetYOffset(max(line-2, 0))
+	m, _ = m.Update(tea.MouseMsg{X: 5, Y: line - m.viewport.YOffset + 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	return m
+}
+
+func TestClickSelectsThreadAndLine(t *testing.T) {
+	m := diffDetail(t, 40, "https://example.org")
+	span := m.threadAt[0]
+	m = click(m, span.end-1)
+	if m.selected != 0 {
+		t.Fatalf("selected %d", m.selected)
+	}
+	m = click(m, span.start-1)
+	if m.selected != -1 || m.diffLines[m.diffPos] != span.start-1 {
+		t.Fatalf("diff line click: selected %d, cursor %d", m.selected, m.diffLines[m.diffPos])
+	}
+
+	m.showPage(pageSummary)
+	m = click(m, m.threadAt[0].start)
+	if m.selected != 0 {
+		t.Fatalf("summary selected %d", m.selected)
+	}
+}
+
+func TestDiffScrollBackShowsIntro(t *testing.T) {
+	var lines []string
+	lines = append(lines, "diff --git a/f.py b/f.py", "--- a/f.py", "+++ b/f.py", "@@ -1,60 +1,60 @@")
+	for i := 0; i < 60; i++ {
+		lines = append(lines, " line")
+	}
+	m := diffDetail(t, 12, "https://example.org")
+	m.showDiff(0, parsePatch([]byte(strings.Join(lines, "\n")+"\n")))
+	for i := 0; i < 20; i++ {
+		m.moveLine(1)
+	}
+	if m.viewport.YOffset == 0 {
+		t.Fatal("diff did not scroll")
+	}
+	for i := 0; i < 20; i++ {
+		m.moveLine(-1)
+	}
+	if m.viewport.YOffset != 0 || !strings.Contains(ansiStrip(m.viewport.View()), "Cap the retry loop") {
+		t.Fatalf("intro hidden at offset %d", m.viewport.YOffset)
+	}
+}
+
+func TestUseReviewNoteAsComment(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		json.Unmarshal(raw, &body)
+		w.Write([]byte(")]}'\n{}"))
+	}))
+	defer srv.Close()
+	m := diffDetail(t, 40, srv.URL)
+	m = click(m, m.noteAt[0].start+1)
+	if m.note != 0 || m.selected != -1 {
+		t.Fatalf("note %d selected %d", m.note, m.selected)
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	if !m.composing || m.composeKind != composeComment || m.compose.Value() != "off by one\nshould be >=" {
+		t.Fatalf("composer %v %q", m.composing, m.compose.Value())
+	}
+	m.closeComposer()
+	m = click(m, m.noteLine[0])
+	if m.note != -1 || m.noteToUse() != 0 {
+		t.Fatal("note on the cursor line not offered")
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if msg := cmd().(replySentMsg); msg.err != nil {
+		t.Fatal(msg.err)
+	}
+	c := body["comments"].(map[string]any)["f.py"].([]any)[0].(map[string]any)
+	if c["message"] != "off by one\nshould be >=" || c["line"] != float64(11) || c["side"] != "REVISION" {
+		t.Fatalf("payload %v", c)
 	}
 }

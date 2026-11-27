@@ -52,8 +52,8 @@ type detailModel struct {
 	id       string
 	change   *gerrit.ChangeInfo
 	threads  []thread
-	threadAt map[int]int // thread index → content line
-	selected int         // selected thread, -1 for none
+	threadAt map[int]lineSpan // thread index → content lines
+	selected int              // selected thread, -1 for none
 	loading  bool
 	err      error
 	notice   string
@@ -68,6 +68,9 @@ type detailModel struct {
 	diffPos     int // index into diffLines
 	diffLines   []int
 	diffAnchors map[int]lineAnchor
+	noteAt      map[int]lineSpan
+	noteLine    map[int]int
+	note        int // selected review note, -1 for none
 
 	showAutomated bool
 	reviews       *reviewStore
@@ -89,7 +92,7 @@ func newDetail(client *gerrit.Client, bugURL string, bots []string) detailModel 
 	ta.ShowLineNumbers = false
 	ta.SetHeight(composeHeight - 2)
 	ta.CharLimit = 0
-	return detailModel{client: client, bugURL: bugURL, bots: bots, viewport: viewport.New(0, 0), selected: -1, compose: ta, reviews: defaultReviewStore()}
+	return detailModel{client: client, bugURL: bugURL, bots: bots, viewport: viewport.New(0, 0), selected: -1, note: -1, compose: ta, reviews: defaultReviewStore()}
 }
 
 func (m *detailModel) open(id string) tea.Cmd {
@@ -97,6 +100,7 @@ func (m *detailModel) open(id string) tea.Cmd {
 	m.change = nil
 	m.threads = nil
 	m.selected = -1
+	m.note = -1
 	m.page = pageSummary
 	m.files = nil
 	m.diffs = nil
@@ -216,12 +220,14 @@ func (m *detailModel) refreshContent() {
 		if m.diffPos >= 0 && m.diffPos < len(m.diffLines) {
 			cursor = m.diffLines[m.diffPos]
 		}
-		r := renderDiff(m.files, m.threads, m.reviews.notes(m.id, m.change.CurrentRevisionNumber), m.change, m.width, m.selected, m.change.CurrentRevisionNumber, m.diffBase, cursor)
+		r := renderDiff(m.files, m.threads, m.notes(), m.change, m.width, m.selected, m.note, m.change.CurrentRevisionNumber, m.diffBase, cursor)
 		content, m.threadAt, m.diffAnchors, m.diffLines = r.content, r.threadAt, r.anchors, r.lines
+		m.noteAt, m.noteLine = r.noteAt, r.noteLine
 		if m.diffPos >= len(m.diffLines) {
 			m.diffPos = max(len(m.diffLines)-1, 0)
 		}
 	default:
+		m.noteAt, m.noteLine, m.note = nil, nil, -1
 		content, m.threadAt = renderChange(m.change, m.threads, m.width, renderOpts{selected: m.selected, showAutomated: m.showAutomated, bugURL: m.bugURL, bots: m.bots,
 			review: m.reviews.section(m.id, m.change.CurrentRevisionNumber, m.width)})
 	}
@@ -258,15 +264,17 @@ func (m *detailModel) moveThread(step int) {
 		pos = min(max(pos+step, 0), len(visible)-1)
 	}
 	m.selected = visible[pos]
+	m.note = -1
 	m.refreshContent()
 	m.scrollToSelected()
 }
 
 func (m *detailModel) scrollToSelected() {
-	line, ok := m.threadAt[m.selected]
+	span, ok := m.threadAt[m.selected]
 	if !ok {
 		return
 	}
+	line := span.start
 	if line < m.viewport.YOffset || line >= m.viewport.YOffset+m.viewport.Height {
 		m.viewport.SetYOffset(max(line-2, 0))
 	}
@@ -287,10 +295,12 @@ func (m *detailModel) moveLine(step int) {
 		return
 	}
 	m.diffPos = min(max(m.diffPos+step, 0), len(m.diffLines)-1)
-	m.selected = -1
+	m.selected, m.note = -1, -1
 	m.refreshContent()
 	line := m.diffLines[m.diffPos]
 	switch {
+	case m.diffPos == 0 && line < m.viewport.Height-1:
+		m.viewport.SetYOffset(0)
 	case line < m.viewport.YOffset+2:
 		m.viewport.SetYOffset(max(line-2, 0))
 	case line >= m.viewport.YOffset+m.viewport.Height-1:
@@ -327,6 +337,42 @@ func (m detailModel) cursorAnchor() *lineAnchor {
 		return nil
 	}
 	return &a
+}
+
+func (m detailModel) notes() reviewNotes {
+	return m.reviews.notes(m.id, m.change.CurrentRevisionNumber)
+}
+
+// noteToUse is the selected review note, else the first one on the cursor
+// line.
+func (m detailModel) noteToUse() int {
+	if _, ok := m.noteAt[m.note]; ok {
+		return m.note
+	}
+	if m.page != pageDiff || m.diffPos >= len(m.diffLines) {
+		return -1
+	}
+	best := -1
+	for i, l := range m.noteLine {
+		if l == m.diffLines[m.diffPos] && (best < 0 || i < best) {
+			best = i
+		}
+	}
+	return best
+}
+
+// useNote opens a new comment on the note's line, prefilled with its text.
+func (m detailModel) useNote() (detailModel, tea.Cmd) {
+	i := m.noteToUse()
+	if i < 0 {
+		return m, nil
+	}
+	line, ok := m.noteLine[i]
+	if !ok {
+		m.notice = styleMuted.Render("this note is not on a diff line ")
+		return m, nil
+	}
+	return m.startNewComment(m.diffAnchors[line], m.notes().items[i].text)
 }
 
 func (m detailModel) selectedThread() *thread {
@@ -401,10 +447,48 @@ func (m detailModel) Update(msg tea.Msg) (detailModel, tea.Cmd) {
 		return m, m.review(gerrit.RevisionCurrent, gerrit.ReviewInput{Labels: msg.labels, Message: msg.message})
 	case tea.KeyMsg:
 		return m.updateKey(msg)
+	case tea.MouseMsg:
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
+			m.click(msg.Y - 1 + m.viewport.YOffset)
+			return m, nil
+		}
 	}
 	var cmd tea.Cmd
 	m.viewport, cmd = m.viewport.Update(msg)
 	return m, cmd
+}
+
+// click selects the thread, review note or diff line at a content line.
+func (m *detailModel) click(line int) {
+	if m.change == nil || m.composing || m.download.open || m.vote.open ||
+		line < m.viewport.YOffset || line >= m.viewport.YOffset+m.viewport.Height {
+		return
+	}
+	for i, span := range m.threadAt {
+		if line >= span.start && line < span.end {
+			m.selected, m.note = i, -1
+			m.refreshContent()
+			return
+		}
+	}
+	for i, span := range m.noteAt {
+		if line >= span.start && line < span.end {
+			m.selected, m.note = -1, i
+			m.refreshContent()
+			return
+		}
+	}
+	if m.page != pageDiff {
+		return
+	}
+	for pos, l := range m.diffLines {
+		if l == line {
+			m.diffPos = pos
+			m.selected, m.note = -1, -1
+			m.refreshContent()
+			return
+		}
+	}
 }
 
 func (m detailModel) updateKey(msg tea.KeyMsg) (detailModel, tea.Cmd) {
@@ -489,7 +573,11 @@ func (m detailModel) updateKey(msg tea.KeyMsg) (detailModel, tea.Cmd) {
 			return m.startReply("", t.unresolved())
 		}
 		if a := m.cursorAnchor(); a != nil {
-			return m.startNewComment(*a)
+			return m.startNewComment(*a, "")
+		}
+	case "u":
+		if m.page == pageDiff {
+			return m.useNote()
 		}
 	case "x":
 		return m.startReply("Done", false)
@@ -579,6 +667,9 @@ func (m detailModel) View() string {
 			items = append(items, keyHint{"c", "reply"}, keyHint{"x", "done"})
 		} else {
 			items = append(items, keyHint{"c", "comment"})
+		}
+		if m.noteToUse() >= 0 {
+			items = append(items, keyHint{"u", "use " + m.reviews.name + " note"})
 		}
 		if len(m.visibleThreads()) > 0 {
 			items = append(items, keyHint{"n/N", "threads"})

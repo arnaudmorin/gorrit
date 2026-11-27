@@ -73,11 +73,11 @@ func TestCommentsLive(t *testing.T) {
 				break
 			}
 		}
-		r := renderDiff(parsePatch(raw), ts, reviewNotes{}, change, 150, sel, change.CurrentRevisionNumber, 0, -1)
+		r := renderDiff(parsePatch(raw), ts, reviewNotes{}, change, 150, sel, -1, change.CurrentRevisionNumber, 0, -1)
 		page, positions := r.content, r.threadAt
-		t.Logf("diff page: %d lines, %d threads placed, selected %d at line %d", strings.Count(page, "\n"), len(positions), sel, positions[sel])
+		t.Logf("diff page: %d lines, %d threads placed, selected %d at line %d", strings.Count(page, "\n"), len(positions), sel, positions[sel].start)
 		lines := strings.Split(page, "\n")
-		from := max(positions[sel]-25, 0)
+		from := max(positions[sel].start-25, 0)
 		os.WriteFile(filepath.Join(dir, "diffpage.ansi"), []byte(strings.Join(lines[from:min(from+45, len(lines))], "\n")), 0o644)
 	}
 }

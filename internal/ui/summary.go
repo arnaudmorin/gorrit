@@ -21,7 +21,7 @@ type renderOpts struct {
 
 // renderChange renders the summary page and returns the content line of
 // each thread header, keyed by thread index.
-func renderChange(c *gerrit.ChangeInfo, ts []thread, width int, opts renderOpts) (string, map[int]int) {
+func renderChange(c *gerrit.ChangeInfo, ts []thread, width int, opts renderOpts) (string, map[int]lineSpan) {
 	var b strings.Builder
 	b.WriteString(renderHeader(c, width, opts.bugURL) + "\n\n")
 
@@ -112,7 +112,7 @@ func renderChange(c *gerrit.ChangeInfo, ts []thread, width int, opts renderOpts)
 		b.WriteString("\n")
 	}
 
-	var positions map[int]int
+	var positions map[int]lineSpan
 	if section, pos := renderComments(ts, width, c, opts.selected, strings.Count(b.String(), "\n")); section != "" {
 		b.WriteString(section + "\n")
 		positions = pos

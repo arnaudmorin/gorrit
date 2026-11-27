@@ -42,10 +42,10 @@ func (m detailModel) startReply(text string, unresolved bool) (detailModel, tea.
 	return m.openComposer(composeReply, text)
 }
 
-func (m detailModel) startNewComment(a lineAnchor) (detailModel, tea.Cmd) {
+func (m detailModel) startNewComment(a lineAnchor, text string) (detailModel, tea.Cmd) {
 	m.commentAt = a
 	m.unresolved = true
-	return m.openComposer(composeComment, "")
+	return m.openComposer(composeComment, text)
 }
 
 func (m detailModel) startMessage() (detailModel, tea.Cmd) {

@@ -18,7 +18,7 @@ import (
 
 func TestDiffAnchorsAndNewComment(t *testing.T) {
 	files := parsePatch([]byte(samplePatch))
-	r := renderDiff(files, nil, reviewNotes{}, &gerrit.ChangeInfo{}, 100, -1, 1, 0, -1)
+	r := renderDiff(files, nil, reviewNotes{}, &gerrit.ChangeInfo{}, 100, -1, -1, 1, 0, -1)
 	var got []lineAnchor
 	for _, idx := range r.lines {
 		got = append(got, r.anchors[idx])
@@ -69,7 +69,7 @@ func TestDiffAnchorsAndNewComment(t *testing.T) {
 		m.layout()
 		m.showDiff(0, files)
 		m.moveLine(3)
-		m, _ = m.startNewComment(*m.cursorAnchor())
+		m, _ = m.startNewComment(*m.cursorAnchor(), "")
 		m.compose.SetValue("Is this intended?")
 		view := m.View()
 		os.WriteFile(filepath.Join(dir, "newcomment.ansi"), []byte(strings.TrimRight(view, "\n")), 0o644)

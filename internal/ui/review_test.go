@@ -93,7 +93,7 @@ func TestDiffShowsReviewNotes(t *testing.T) {
 		{path: "f.py", line: 500, text: "far away"},
 		{path: "other.py", line: 3, text: "not in diff"},
 	}}
-	content := ansiStrip(renderDiff(parsePatch([]byte(samplePatch)), nil, notes, &gerrit.ChangeInfo{}, 100, -1, 1, 0, -1).content)
+	content := ansiStrip(renderDiff(parsePatch([]byte(samplePatch)), nil, notes, &gerrit.ChangeInfo{}, 100, -1, -1, 1, 0, -1).content)
 	lines := strings.Split(content, "\n")
 	at := func(s string) int {
 		for i, l := range lines {

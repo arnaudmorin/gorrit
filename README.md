@@ -68,7 +68,7 @@ are hidden behind `t`.
 | Key | Action |
 | --- | --- |
 | `]` `[` | step forward / back: summary, diff against the parent, then against each older patch set |
-| `n` `N` | next / previous comment thread |
+| `n` `N` | next / previous comment thread (or click on it) |
 | `c` | reply to the selected thread |
 | `x` | reply "Done" and resolve |
 | `m` | post a message on the change |
@@ -85,7 +85,10 @@ are hidden behind `t`.
 The commit message, then the unified diff of the current patch set with
 comment threads inlined.
 `j` `k` move a line cursor, `c` comments on that line, `n` `N` jump between
-threads and `c` then replies. Replies and comments are published right away.
+threads and `c` then replies. A click selects a thread or moves the cursor to
+a line. `u` reuses the AI review note on the cursor line (or the clicked
+note) as your own comment: the composer opens with its text, edit it and
+send. Replies and comments are published right away.
 
 `]` opens the diff against the parent. On a change with several patch sets,
 `]` then compares the current patch set with the previous one, then with

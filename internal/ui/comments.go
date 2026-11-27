@@ -160,9 +160,12 @@ func displayPath(path string) string {
 	return path
 }
 
+// lineSpan is a range of content lines, end excluded.
+type lineSpan struct{ start, end int }
+
 // renderComments writes all threads grouped by file and returns the content
-// line of each thread header, offset by base, keyed by thread index.
-func renderComments(ts []thread, width int, change *gerrit.ChangeInfo, selected, base int) (string, map[int]int) {
+// lines of each thread, offset by base, keyed by thread index.
+func renderComments(ts []thread, width int, change *gerrit.ChangeInfo, selected, base int) (string, map[int]lineSpan) {
 	if len(ts) == 0 {
 		return "", nil
 	}
@@ -178,15 +181,16 @@ func renderComments(ts []thread, width int, change *gerrit.ChangeInfo, selected,
 		title += fmt.Sprintf(", %d unresolved", unresolved)
 	}
 	w.writeln(rule(title+")", width))
-	positions := map[int]int{}
+	positions := map[int]lineSpan{}
 	lastPath := ""
 	for i, t := range ts {
 		if t.path != lastPath {
 			lastPath = t.path
 			w.writeln("  " + styleAccent.Bold(true).Render(displayPath(t.path)))
 		}
-		positions[i] = base + w.lines
+		start := w.lines
 		renderThread(w, t, i == selected, change, width, true)
+		positions[i] = lineSpan{base + start, base + w.lines}
 	}
 	return w.String(), positions
 }

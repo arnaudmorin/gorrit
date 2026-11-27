@@ -37,7 +37,7 @@ func main() {
 		ReviewCommand: cfg.Review.CommandOrDefault(),
 		ReviewDir:     ui.ReviewDir(cfg.Gerrit.URL),
 	}
-	p := tea.NewProgram(ui.New(client, opts), tea.WithAltScreen())
+	p := tea.NewProgram(ui.New(client, opts), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

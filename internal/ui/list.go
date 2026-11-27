@@ -295,6 +295,16 @@ func (m listModel) update(msg tea.Msg) (listModel, tea.Cmd) {
 			return m.updateSearch(msg)
 		}
 		return m.updateKey(msg)
+	case tea.MouseMsg:
+		if m.searching || msg.Action != tea.MouseActionPress {
+			return m, nil
+		}
+		switch msg.Button {
+		case tea.MouseButtonWheelDown:
+			return m.updateKey(tea.KeyMsg{Type: tea.KeyDown})
+		case tea.MouseButtonWheelUp:
+			return m.updateKey(tea.KeyMsg{Type: tea.KeyUp})
+		}
 	}
 	return m, nil
 }

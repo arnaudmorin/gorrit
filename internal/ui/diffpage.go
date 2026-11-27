@@ -38,9 +38,11 @@ func (a lineAnchor) String() string {
 
 type diffRender struct {
 	content  string
-	threadAt map[int]int        // thread index → content line
+	threadAt map[int]lineSpan   // thread index → content lines
 	anchors  map[int]lineAnchor // content line → comment target
 	lines    []int              // content lines that take the cursor, in order
+	noteAt   map[int]lineSpan   // note index → content lines
+	noteLine map[int]int        // note index → content line of the diff line it is on
 }
 
 func diffScopeLabel(patchSet, base int) string {
@@ -75,13 +77,13 @@ func diffIntro(change *gerrit.ChangeInfo, base, width int) string {
 // Against an older patch set base, the old side belongs to that patch set and
 // takes no comments. Review notes go under their new-side line. cursor is the
 // content line to highlight.
-func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit.ChangeInfo, width, selected, patchSet, base, cursor int) diffRender {
+func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit.ChangeInfo, width, selected, selectedNote, patchSet, base, cursor int) diffRender {
 	w := &lineWriter{}
 	if intro := diffIntro(change, base, width); intro != "" {
 		w.writeln(strings.TrimRight(intro, "\n") + "\n")
 	}
-	positions := map[int]int{}
-	out := diffRender{threadAt: positions, anchors: map[int]lineAnchor{}}
+	positions := map[int]lineSpan{}
+	out := diffRender{threadAt: positions, anchors: map[int]lineAnchor{}, noteAt: map[int]lineSpan{}, noteLine: map[int]int{}}
 	mark := func(a lineAnchor) {
 		out.anchors[w.lines] = a
 		out.lines = append(out.lines, w.lines)
@@ -112,11 +114,16 @@ func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit
 		notesAt[a] = append(notesAt[a], i)
 	}
 	placedNotes := map[int]bool{}
-	emitNotes := func(idx []int) {
+	emitNotes := func(idx []int, line int) {
 		for _, i := range idx {
 			if !placedNotes[i] {
 				placedNotes[i] = true
-				renderNote(w, notes.name, notes.items[i], matchPath(files, notes.items[i].path) == "", width)
+				if line >= 0 {
+					out.noteLine[i] = line
+				}
+				start := w.lines
+				renderNote(w, notes.name, notes.items[i], matchPath(files, notes.items[i].path) == "", i == selectedNote, width)
+				out.noteAt[i] = lineSpan{start, w.lines}
 			}
 		}
 	}
@@ -126,8 +133,9 @@ func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit
 				continue
 			}
 			placed[i] = true
-			positions[i] = w.lines
+			start := w.lines
 			renderThread(w, ts[i], i == selected, change, width, false)
+			positions[i] = lineSpan{start, w.lines}
 		}
 	}
 
@@ -206,10 +214,11 @@ func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit
 					line += st(lipgloss.NewStyle()).Render(strings.Repeat(" ", fill))
 				}
 			}
+			at := w.lines
 			w.writeln(line)
 			if l.new > 0 {
 				emit(byAnchor[lineAnchor{f.path, "REVISION", l.new}])
-				emitNotes(notesAt[lineAnchor{f.path, "REVISION", l.new}])
+				emitNotes(notesAt[lineAnchor{f.path, "REVISION", l.new}], at)
 			}
 			if l.old > 0 && base == 0 {
 				emit(byAnchor[lineAnchor{f.path, "PARENT", l.old}])
@@ -233,7 +242,7 @@ func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit
 		}
 		if len(leftover) > 0 {
 			w.writeln(styleMuted.Render("  " + notes.name + " notes outside the diff context:"))
-			emitNotes(leftover)
+			emitNotes(leftover, -1)
 		}
 		w.writeln("")
 	}
@@ -251,7 +260,7 @@ func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit
 	}
 	if len(strayNotes) > 0 {
 		w.writeln(rule(notes.name+" notes on files not in this diff", width))
-		emitNotes(strayNotes)
+		emitNotes(strayNotes, -1)
 	}
 	out.content = w.String()
 	return out
@@ -273,12 +282,16 @@ func matchPath(files []diffFile, path string) string {
 	return ""
 }
 
-func renderNote(w *lineWriter, name string, n reviewNote, withPath bool, width int) {
+func renderNote(w *lineWriter, name string, n reviewNote, withPath, selected bool, width int) {
 	where := fmt.Sprintf("L%d", n.line)
 	if withPath {
 		where = fmt.Sprintf("%s:%d", n.path, n.line)
 	}
-	w.writeln("  " + styleBot.Render("✦ "+name) + styleMuted.Render(" · "+where))
+	gutter, hint := "  ", ""
+	if selected {
+		gutter, hint = styleAccent.Render("▌ "), styleMuted.Render("  u use as my comment")
+	}
+	w.writeln(gutter + styleBot.Render("✦ "+name) + styleMuted.Render(" · "+where) + hint)
 	for _, line := range strings.Split(n.text, "\n") {
 		for _, wrapped := range strings.Split(wrap(line, width-6), "\n") {
 			w.writeln(styleBot.Render("    │ ") + wrapped)
