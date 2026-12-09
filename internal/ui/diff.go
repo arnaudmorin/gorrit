@@ -45,31 +45,38 @@ func prepareDiff(client *gerrit.Client, id, command string) tea.Cmd {
 }
 
 func buildDiffCommand(ctx context.Context, client *gerrit.Client, id, command, dir string) (*exec.Cmd, error) {
+	cmd, _, err := buildCommand(ctx, client, id, command, dir, false)
+	return cmd, err
+}
+
+// buildCommand prepares command like buildDiffCommand. With ownStdin the
+// caller feeds stdin itself and gets the patch back to do so.
+func buildCommand(ctx context.Context, client *gerrit.Client, id, command, dir string, ownStdin bool) (*exec.Cmd, []byte, error) {
 	needTrees := strings.Contains(command, "{old}") || strings.Contains(command, "{new}")
 	needPatch := strings.Contains(command, "{patch}")
 	needNotes := strings.Contains(command, "{notes}")
-	pipePatch := !needTrees && !needPatch
+	pipePatch := !needTrees && !needPatch && !ownStdin
 
 	if needNotes {
 		if err := writeNotes(ctx, client, id, filepath.Join(dir, "notes.json")); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
 	if needTrees {
 		if err := fetchTrees(ctx, client, id, dir); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	var patch []byte
-	if needPatch || pipePatch {
+	if needPatch || pipePatch || ownStdin {
 		var err error
 		if patch, err = client.GetPatch(ctx, id, gerrit.RevisionCurrent); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if needPatch {
 			if err := os.WriteFile(filepath.Join(dir, "change.patch"), patch, 0o600); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
@@ -80,7 +87,7 @@ func buildDiffCommand(ctx context.Context, client *gerrit.Client, id, command, d
 	if pipePatch {
 		cmd.Stdin = strings.NewReader(string(patch))
 	}
-	return cmd, nil
+	return cmd, patch, nil
 }
 
 // writeNotes stores the inline comments of the current patch set as a hunk

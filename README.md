@@ -14,7 +14,8 @@ go install github.com/arnaudmorin/gorrit/cmd/gorrit@latest
 ```
 
 Or grab a binary from the [releases](https://github.com/arnaudmorin/gorrit/releases),
-or clone and run `make build`.
+or clone and run `make build`, or `make install` to put it in your Go bin
+directory (`$GOBIN`, else `$(go env GOPATH)/bin`).
 
 ## Setup
 
@@ -88,7 +89,9 @@ comment threads inlined.
 threads and `c` then replies. A click selects a thread or moves the cursor to
 a line. `u` reuses the AI review note on the cursor line (or the clicked
 note) as your own comment: the composer opens with its text, edit it and
-send. Replies and comments are published right away.
+send. Replies and comments are published right away. `A` (or `c` on a
+clicked note) asks the AI a follow-up question about that note, see
+[AI review](#ai-review).
 
 `]` opens the diff against the parent. On a change with several patch sets,
 `]` then compares the current patch set with the previous one, then with
@@ -125,17 +128,27 @@ show in the diff under that line, marked `✦ claude`. The default prompt asks
 for that form; a custom command should too. Notes only show while the review
 matches the current patch set.
 
+`A` on a note line, or `c` on a clicked note, opens a composer to question
+the AI about that finding; `ctrl+s` sends it. The answer shows under the
+note, after your question, and further questions carry the conversation so
+far. Questions and answers stay local, next to the review in your cache
+directory, and are dropped when the change is reviewed again.
+
 A `Verdict: +1` or `Verdict: -1` line in the review shows next to the
 marker in the list, `✓ claude +1`, and in the title of the review on the
 summary page.
 
 The command and its label are set in `[review]`, with the same placeholders
-as `[diff]`; what it prints is the review. The default is:
+as `[diff]`; what it prints is the review. `ask` answers follow-up
+questions: it receives on stdin the review, the finding, the conversation,
+the new question and then the patch, and prints the answer. The defaults
+are:
 
 ```toml
 [review]
 name = "claude"
 command = 'claude -p "Review this Gerrit change, its patch is on stdin. ... ending with a line Verdict: +1 or Verdict: -1. Then give each finding as its own paragraph starting with path:line: ..."'
+ask = 'claude -p "You reviewed a Gerrit change. Your review, the finding being discussed, ... and the patch are on stdin. Answer the question concisely in plain text."'
 ```
 
 ## Development

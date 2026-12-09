@@ -35,6 +35,7 @@ func main() {
 		Bots:          cfg.Messages.Bots,
 		ReviewName:    cfg.Review.NameOrDefault(),
 		ReviewCommand: cfg.Review.CommandOrDefault(),
+		ReviewAsk:     cfg.Review.AskOrDefault(),
 		ReviewDir:     ui.ReviewDir(cfg.Gerrit.URL),
 	}
 	p := tea.NewProgram(ui.New(client, opts), tea.WithAltScreen(), tea.WithMouseCellMotion())

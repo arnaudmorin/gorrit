@@ -24,7 +24,7 @@ func TestReviewRunSaveAndTags(t *testing.T) {
 	id := gerrit.ChangeID("p", 1)
 	plain := func(s lipgloss.Style) lipgloss.Style { return s }
 
-	s := newReviewStore("claude", "grep -c diff", t.TempDir())
+	s := newReviewStore("claude", "grep -c diff", "", t.TempDir())
 	if cmd := s.start(client, id); cmd == nil {
 		t.Fatal("no command")
 	}
@@ -48,7 +48,7 @@ func TestReviewRunSaveAndTags(t *testing.T) {
 		t.Fatalf("stale tag %q", got)
 	}
 
-	reloaded := newReviewStore("claude", "", s.dir)
+	reloaded := newReviewStore("claude", "", "", s.dir)
 	if r := reloaded.byID[id]; r == nil || r.patchSet != 3 || r.output != "1" {
 		t.Fatalf("reloaded %+v", r)
 	}
@@ -125,7 +125,7 @@ func TestVerdict(t *testing.T) {
 		}
 	}
 	plain := func(s lipgloss.Style) lipgloss.Style { return s }
-	s := newReviewStore("claude", "", "")
+	s := newReviewStore("claude", "", "", "")
 	s.byID["p~1"] = &aiReview{state: reviewDone, patchSet: 2, output: "Fine.\nVerdict: +1"}
 	if got := ansiStrip(s.listTag("p~1", 2, plain)); got != "✓ claude +1" {
 		t.Fatalf("tag %q", got)

@@ -42,11 +42,12 @@ type Options struct {
 
 	ReviewName    string
 	ReviewCommand string
+	ReviewAsk     string
 	ReviewDir     string
 }
 
 func New(client *gerrit.Client, opts Options) Model {
-	reviews := newReviewStore(opts.ReviewName, opts.ReviewCommand, opts.ReviewDir)
+	reviews := newReviewStore(opts.ReviewName, opts.ReviewCommand, opts.ReviewAsk, opts.ReviewDir)
 	list := newList(client, opts.Filters)
 	list.reviews = reviews
 	detail := newDetail(client, opts.BugURL, opts.Bots)
@@ -147,6 +148,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if err := m.reviews.finish(msg); err != nil {
 			notice = styleError.Render("saving review: " + err.Error() + " ")
+		}
+		m.setNotice(notice)
+		m.detail.refreshReview(msg.id)
+		return m, nil
+	case askDoneMsg:
+		notice := styleGreen.Render(m.reviews.name + " answered ")
+		if msg.err != nil {
+			notice = styleError.Render(m.reviews.name + " could not answer ")
+		}
+		if err := m.reviews.finishAsk(msg); err != nil {
+			notice = styleError.Render("saving answer: " + err.Error() + " ")
 		}
 		m.setNotice(notice)
 		m.detail.refreshReview(msg.id)

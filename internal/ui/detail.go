@@ -81,6 +81,7 @@ type detailModel struct {
 	composeKind composeKind
 	replyTo     thread     // composeReply
 	commentAt   lineAnchor // composeComment
+	askNote     int        // composeAsk
 	unresolved  bool
 	sending     bool
 	compose     textarea.Model
@@ -375,6 +376,30 @@ func (m detailModel) useNote() (detailModel, tea.Cmd) {
 	return m.startNewComment(m.diffAnchors[line], m.notes().items[i].text)
 }
 
+// askAboutNote opens the composer for a question on the selected note, else the
+// one on the cursor line.
+func (m detailModel) askAboutNote() (detailModel, tea.Cmd) {
+	i := m.noteToUse()
+	if i < 0 {
+		return m, nil
+	}
+	return m.startAsk(i)
+}
+
+// scrollToNote brings the end of the selected note into view, where the
+// latest answer is.
+func (m *detailModel) scrollToNote() {
+	span, ok := m.noteAt[m.note]
+	if !ok {
+		return
+	}
+	if span.end > m.viewport.YOffset+m.viewport.Height {
+		m.viewport.SetYOffset(max(span.end-m.viewport.Height, span.start-2, 0))
+	} else if span.start < m.viewport.YOffset {
+		m.viewport.SetYOffset(max(span.start-2, 0))
+	}
+}
+
 func (m detailModel) selectedThread() *thread {
 	if m.selected < 0 || m.selected >= len(m.threads) {
 		return nil
@@ -569,6 +594,9 @@ func (m detailModel) updateKey(msg tea.KeyMsg) (detailModel, tea.Cmd) {
 			return m, nil
 		}
 	case "c":
+		if _, ok := m.noteAt[m.note]; ok && m.page == pageDiff {
+			return m.startAsk(m.note)
+		}
 		if t := m.selectedThread(); t != nil {
 			return m.startReply("", t.unresolved())
 		}
@@ -578,6 +606,10 @@ func (m detailModel) updateKey(msg tea.KeyMsg) (detailModel, tea.Cmd) {
 	case "u":
 		if m.page == pageDiff {
 			return m.useNote()
+		}
+	case "A":
+		if m.page == pageDiff {
+			return m.askAboutNote()
 		}
 	case "x":
 		return m.startReply("Done", false)
@@ -653,7 +685,9 @@ func (m detailModel) View() string {
 	b.WriteString("\n")
 	if m.composing {
 		b.WriteString(m.composeView() + "\n")
-		if m.composeKind == composeMessage {
+		if m.composeKind == composeAsk {
+			b.WriteString(hints(m.width, keyHint{"ctrl+s", "ask " + m.reviews.name}, keyHint{"esc", "cancel"}))
+		} else if m.composeKind == composeMessage {
 			b.WriteString(hints(m.width, keyHint{"ctrl+s", "send"}, keyHint{"esc", "cancel"}))
 		} else {
 			b.WriteString(hints(m.width, keyHint{"ctrl+s", "send"}, keyHint{"ctrl+u", "toggle resolved"}, keyHint{"esc", "cancel"}))
@@ -663,13 +697,15 @@ func (m detailModel) View() string {
 	var keys string
 	if m.page == pageDiff {
 		items := []keyHint{{"j/k", "line"}}
-		if m.selectedThread() != nil {
+		_, noteSelected := m.noteAt[m.note]
+		switch {
+		case m.selectedThread() != nil:
 			items = append(items, keyHint{"c", "reply"}, keyHint{"x", "done"})
-		} else {
+		case !noteSelected:
 			items = append(items, keyHint{"c", "comment"})
 		}
 		if m.noteToUse() >= 0 {
-			items = append(items, keyHint{"u", "use " + m.reviews.name + " note"})
+			items = append(items, keyHint{"A", "ask " + m.reviews.name}, keyHint{"u", "use " + m.reviews.name + " note"})
 		}
 		if len(m.visibleThreads()) > 0 {
 			items = append(items, keyHint{"n/N", "threads"})
@@ -706,7 +742,7 @@ func (m *detailModel) refreshReview(id string) {
 	if m.change == nil || r == nil {
 		return
 	}
-	if id == m.id || id == "" && m.page == pageSummary && r.state == reviewRunning {
+	if id == m.id || id == "" && (m.page == pageSummary && r.state == reviewRunning || m.page == pageDiff && r.askingAny()) {
 		m.refreshContent()
 	}
 }

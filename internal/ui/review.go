@@ -31,17 +31,19 @@ type aiReview struct {
 	state    reviewState
 	patchSet int
 	output   string
+	chat     map[int][]exchange // follow-ups by note index
 }
 
 // reviewStore holds the AI reviews of this session and those kept in dir
 // from earlier ones. The list and detail views share it.
 type reviewStore struct {
-	name    string
-	command string
-	dir     string
-	byID    map[string]*aiReview
-	frame   int
-	ticking bool
+	name       string
+	command    string
+	askCommand string
+	dir        string
+	byID       map[string]*aiReview
+	frame      int
+	ticking    bool
 }
 
 type reviewRequestMsg struct{ id string }
@@ -57,14 +59,14 @@ type reviewTickMsg struct{}
 
 var spinnerFrames = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
-func newReviewStore(name, command, dir string) *reviewStore {
-	s := &reviewStore{name: name, command: command, dir: dir, byID: map[string]*aiReview{}}
+func newReviewStore(name, command, askCommand, dir string) *reviewStore {
+	s := &reviewStore{name: name, command: command, askCommand: askCommand, dir: dir, byID: map[string]*aiReview{}}
 	s.loadSaved()
 	return s
 }
 
 func defaultReviewStore() *reviewStore {
-	return newReviewStore(config.DefaultReviewName, config.DefaultReviewCommand, "")
+	return newReviewStore(config.DefaultReviewName, config.DefaultReviewCommand, config.DefaultAskCommand, "")
 }
 
 // ReviewDir is where finished reviews are kept, one directory per server.
@@ -106,7 +108,9 @@ func (s *reviewStore) loadSaved() {
 		if err != nil {
 			continue
 		}
-		s.byID[id] = &aiReview{state: reviewDone, patchSet: ps, output: body}
+		r := &aiReview{state: reviewDone, patchSet: ps, output: body}
+		s.loadChat(id, r)
+		s.byID[id] = r
 	}
 }
 
@@ -123,7 +127,7 @@ func (s *reviewStore) save(id string, r *aiReview) error {
 
 func (s *reviewStore) running() bool {
 	for _, r := range s.byID {
-		if r.state == reviewRunning {
+		if r.state == reviewRunning || r.askingAny() {
 			return true
 		}
 	}
@@ -151,7 +155,10 @@ func (s *reviewStore) finish(msg reviewDoneMsg) error {
 	}
 	s.byID[msg.id] = r
 	if r.state == reviewDone {
-		return s.save(msg.id, r)
+		if err := s.save(msg.id, r); err != nil {
+			return err
+		}
+		return s.dropChat(msg.id)
 	}
 	return nil
 }
@@ -271,8 +278,10 @@ type reviewNote struct {
 
 // reviewNotes are the line remarks of a review, labelled with the tool name.
 type reviewNotes struct {
-	name  string
-	items []reviewNote
+	name    string
+	items   []reviewNote
+	chat    map[int][]exchange
+	spinner string
 }
 
 // noteStart matches "path:line: remark", also in list items, in backquotes
@@ -306,9 +315,10 @@ func parseNotes(output string) []reviewNote {
 
 // notes returns the line remarks of the review of id when it covers patchSet.
 func (s *reviewStore) notes(id string, patchSet int) reviewNotes {
-	out := reviewNotes{name: s.name}
+	out := reviewNotes{name: s.name, spinner: s.spinner()}
 	if r := s.byID[id]; r != nil && r.state == reviewDone && r.patchSet == patchSet {
 		out.items = parseNotes(r.output)
+		out.chat = r.chat
 	}
 	return out
 }

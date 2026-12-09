@@ -20,6 +20,7 @@ const (
 	composeReply   composeKind = iota // answer to the selected thread
 	composeComment                    // new inline comment on a diff line
 	composeMessage                    // message on the change itself
+	composeAsk                        // local question to the AI on a review note
 )
 
 func (k composeKind) placeholder() string {
@@ -28,6 +29,8 @@ func (k composeKind) placeholder() string {
 		return "Write your comment…"
 	case composeMessage:
 		return "Write a message on the change…"
+	case composeAsk:
+		return "Ask about this finding, the answer stays local…"
 	}
 	return "Write your reply…"
 }
@@ -55,8 +58,18 @@ func (m detailModel) startMessage() (detailModel, tea.Cmd) {
 	return m.openComposer(composeMessage, "")
 }
 
+// startAsk opens the composer for a question on the note at index i.
+func (m detailModel) startAsk(i int) (detailModel, tea.Cmd) {
+	if r := m.reviews.byID[m.id]; r != nil && r.asking(i) {
+		m.notice = styleMuted.Render(m.reviews.name + " is still answering ")
+		return m, nil
+	}
+	m.askNote = i
+	return m.openComposer(composeAsk, "")
+}
+
 func (m detailModel) openComposer(kind composeKind, text string) (detailModel, tea.Cmd) {
-	if !m.client.Authenticated() {
+	if kind != composeAsk && !m.client.Authenticated() {
 		m.notice = styleError.Render("posting needs a username and token ")
 		return m, nil
 	}
@@ -82,7 +95,7 @@ func (m detailModel) updateCompose(msg tea.KeyMsg) (detailModel, tea.Cmd) {
 		m.closeComposer()
 		return m, nil
 	case "ctrl+u":
-		if m.composeKind != composeMessage {
+		if m.composeKind == composeComment || m.composeKind == composeReply {
 			m.unresolved = !m.unresolved
 		}
 		return m, nil
@@ -90,6 +103,15 @@ func (m detailModel) updateCompose(msg tea.KeyMsg) (detailModel, tea.Cmd) {
 		text := strings.TrimSpace(m.compose.Value())
 		if text == "" || m.sending {
 			return m, nil
+		}
+		if m.composeKind == composeAsk {
+			cmd := m.reviews.ask(m.client, m.id, m.askNote, text)
+			m.closeComposer()
+			m.notice = styleYellow.Render(m.reviews.name + " is thinking… ")
+			m.note = m.askNote
+			m.refreshContent()
+			m.scrollToNote()
+			return m, cmd
 		}
 		m.sending = true
 		switch m.composeKind {
@@ -132,6 +154,12 @@ func (m detailModel) composeView() string {
 	switch m.composeKind {
 	case composeMessage:
 		header = rule(fmt.Sprintf("Message on change %d", m.change.Number), m.width)
+	case composeAsk:
+		where := ""
+		if items := m.notes().items; m.askNote < len(items) {
+			where = fmt.Sprintf(" about %s:%d", items[m.askNote].path, items[m.askNote].line)
+		}
+		header = rule(fmt.Sprintf("Ask %s%s · stays local", m.reviews.name, where), m.width)
 	case composeComment:
 		header = rule("New comment on "+m.commentAt.String(), m.width-14) + "  " + state
 	default:

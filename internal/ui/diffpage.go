@@ -122,7 +122,7 @@ func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit
 					out.noteLine[i] = line
 				}
 				start := w.lines
-				renderNote(w, notes.name, notes.items[i], matchPath(files, notes.items[i].path) == "", i == selectedNote, width)
+				renderNote(w, notes, i, matchPath(files, notes.items[i].path) == "", i == selectedNote, width)
 				out.noteAt[i] = lineSpan{start, w.lines}
 			}
 		}
@@ -282,19 +282,38 @@ func matchPath(files []diffFile, path string) string {
 	return ""
 }
 
-func renderNote(w *lineWriter, name string, n reviewNote, withPath, selected bool, width int) {
+// renderNote draws note i of a review and the follow-ups asked on it.
+func renderNote(w *lineWriter, notes reviewNotes, i int, withPath, selected bool, width int) {
+	n, name := notes.items[i], notes.name
 	where := fmt.Sprintf("L%d", n.line)
 	if withPath {
 		where = fmt.Sprintf("%s:%d", n.path, n.line)
 	}
 	gutter, hint := "  ", ""
 	if selected {
-		gutter, hint = styleAccent.Render("▌ "), styleMuted.Render("  u use as my comment")
+		gutter, hint = styleAccent.Render("▌ "), styleMuted.Render("  c ask "+name+" · u use as my comment")
 	}
 	w.writeln(gutter + styleBot.Render("✦ "+name) + styleMuted.Render(" · "+where) + hint)
-	for _, line := range strings.Split(n.text, "\n") {
-		for _, wrapped := range strings.Split(wrap(line, width-6), "\n") {
-			w.writeln(styleBot.Render("    │ ") + wrapped)
+	body := func(text string, style lipgloss.Style) {
+		for _, line := range strings.Split(text, "\n") {
+			for _, wrapped := range strings.Split(wrap(line, width-6), "\n") {
+				w.writeln(styleBot.Render("    │ ") + style.Render(wrapped))
+			}
+		}
+	}
+	body(n.text, lipgloss.NewStyle())
+	for _, e := range notes.chat[i] {
+		w.writeln(styleBot.Render("    │"))
+		w.writeln(styleBot.Render("    │ ") + styleAccent.Bold(true).Render("you ›"))
+		body(e.Question, styleMuted)
+		w.writeln(styleBot.Render("    │ ") + styleBot.Bold(true).Render(name+" ›"))
+		switch e.State {
+		case reviewRunning:
+			w.writeln(styleBot.Render("    │ ") + styleYellow.Render(notes.spinner+" thinking…"))
+		case reviewFailed:
+			body(e.Answer, styleRed)
+		default:
+			body(e.Answer, lipgloss.NewStyle())
 		}
 	}
 }

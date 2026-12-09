@@ -1,7 +1,10 @@
-.PHONY: build test vet fmt clean
+.PHONY: build install test vet fmt clean
 
 build:
 	go build -o gorrit ./cmd/gorrit
+
+install:
+	go install ./cmd/gorrit
 
 test:
 	go test ./...

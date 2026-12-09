@@ -18,9 +18,12 @@ command = "git diff --no-index --no-prefix {old} {new}"
 # AI review for the `a` key, run through `sh -c` in the background in a
 # temporary directory, with the same placeholders as [diff]. What it prints
 # is the review; name labels it. Defaults to claude with the patch on stdin.
+# ask answers follow-up questions on a finding (A in the diff): it gets the
+# review, the finding, the conversation, the question and the patch on stdin.
 [review]
 name = "claude"
 command = "claude -p \"Review this Gerrit change, its patch is on stdin. Start with a short summary of the change and whether it deserves a +1, ending with a line Verdict: +1 or Verdict: -1. Then give each finding as its own paragraph starting with path:line: where line is in the new version of the file, most important first. Be concise and answer in plain text.\""
+ask = "claude -p \"You reviewed a Gerrit change. Your review, the finding being discussed, the conversation so far, a new question from the reviewer and the patch are on stdin. Answer the question concisely in plain text.\""
 
 # Where "Closes-Bug: #123" footers link to; {id} is replaced.
 [bugs]

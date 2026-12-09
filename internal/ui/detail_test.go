@@ -47,7 +47,7 @@ func diffDetail(t *testing.T, height int, srv string) detailModel {
 		"abc": {Number: 1, Commit: &gerrit.CommitInfo{Subject: "Cap the retry loop", Message: "Cap the retry loop\n\nBody line\n"}},
 	}}
 	m.threads = threads(map[string][]gerrit.CommentInfo{"f.py": {{ID: "c1", PatchSet: 1, Path: "f.py", Line: 10, Message: "why keep?", Unresolved: true}}})
-	m.reviews = newReviewStore("claude", "", "")
+	m.reviews = newReviewStore("claude", "", "", "")
 	m.reviews.byID[m.id] = &aiReview{state: reviewDone, patchSet: 1, output: "f.py:11: off by one\nshould be >="}
 	m.width, m.height = 120, height
 	m.layout()
