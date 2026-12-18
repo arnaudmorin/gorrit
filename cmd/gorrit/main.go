@@ -33,6 +33,7 @@ func main() {
 		Filters:       cfg.FiltersOrDefault(),
 		BugURL:        cfg.Bugs.URLOrDefault(),
 		Bots:          cfg.Messages.Bots,
+		IgnoreVotes:   cfg.Votes.Ignore,
 		ReviewName:    cfg.Review.NameOrDefault(),
 		ReviewCommand: cfg.Review.CommandOrDefault(),
 		ReviewAsk:     cfg.Review.AskOrDefault(),

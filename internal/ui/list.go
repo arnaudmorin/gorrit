@@ -96,6 +96,8 @@ type listModel struct {
 	client      *gerrit.Client
 	selfID      int
 	filters     []config.Filter
+	bots        []string
+	ignoreVotes []string
 	tab         int
 	status      statusFilter
 	title       string
@@ -521,7 +523,7 @@ func (m listModel) renderRows() ([]string, int) {
 		sp := st(lipgloss.NewStyle()).Render(" ")
 
 		flag := sp
-		if _, ok := c.AttentionSet[fmt.Sprint(m.selfID)]; ok && m.selfID != 0 {
+		if c.UnresolvedCommentCount > 0 {
 			flag = st(styleYellow).Render("●")
 		}
 		if c.Starred {
@@ -554,7 +556,7 @@ func (m listModel) renderRows() ([]string, int) {
 		line := number + sp + flag + sp + statusCell(c, wStatus, selected) + sp + subject + sp + owner + sp + project + sp + branch + sp
 		for _, l := range listLabels {
 			if info, ok := c.Labels[l]; ok {
-				line += voteCell(info, wVote, selected) + sp
+				line += voteCell(countedVotes(l, info, m.bots, m.ignoreVotes), wVote, selected) + sp
 			} else {
 				line += st(lipgloss.NewStyle()).Render(strings.Repeat(" ", wVote+1))
 			}

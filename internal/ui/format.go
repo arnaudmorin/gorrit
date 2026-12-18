@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -78,6 +79,44 @@ func voteExtremes(label gerrit.LabelInfo) (min, max int) {
 		}
 	}
 	return min, max
+}
+
+// countedVotes drops the votes of ignored accounts, and Code-Review votes
+// from CI and bot accounts, from a label shown in the change list.
+func countedVotes(name string, label gerrit.LabelInfo, bots, ignore []string) gerrit.LabelInfo {
+	drop := func(a gerrit.AccountInfo) bool {
+		return isNamed(a, ignore) || name == "Code-Review" && (isCI(a) || isNamed(a, bots))
+	}
+	var kept []gerrit.ApprovalInfo
+	for _, a := range label.All {
+		if !drop(a.AccountInfo) {
+			kept = append(kept, a)
+		}
+	}
+	if len(kept) == len(label.All) {
+		return label
+	}
+	label.All, label.Votes = kept, nil
+	label.Approved, label.Rejected = nil, nil
+	lo, hi := valueRange(label)
+	for i, a := range kept {
+		switch {
+		case a.Value != 0 && a.Value == hi:
+			label.Approved = &kept[i].AccountInfo
+		case a.Value != 0 && a.Value == lo:
+			label.Rejected = &kept[i].AccountInfo
+		}
+	}
+	return label
+}
+
+func valueRange(label gerrit.LabelInfo) (lo, hi int) {
+	for k := range label.Values {
+		if v, err := strconv.Atoi(strings.TrimSpace(k)); err == nil {
+			lo, hi = min(lo, v), max(hi, v)
+		}
+	}
+	return lo, hi
 }
 
 // onRow adds the selection background to a style when the row is selected,

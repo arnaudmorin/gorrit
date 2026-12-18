@@ -34,6 +34,27 @@ func TestVoteCellShowsBothExtremes(t *testing.T) {
 	}
 }
 
+func TestCountedVotes(t *testing.T) {
+	values := map[string]string{"-2": "", " 0": "", "+2": ""}
+	arista := gerrit.AccountInfo{AccountID: 1, Name: "Arista CI"}
+	sf := gerrit.AccountInfo{AccountID: 2, Name: "Software Factory CI"}
+	zuul := gerrit.AccountInfo{AccountID: 3, Name: "Zuul", Username: "zuul"}
+	human := gerrit.AccountInfo{AccountID: 4, Name: "Jane"}
+	label := gerrit.LabelInfo{Values: values, Approved: &sf, All: []gerrit.ApprovalInfo{
+		{AccountInfo: arista, Value: 1}, {AccountInfo: sf, Value: 2}, {AccountInfo: zuul, Value: -1}, {AccountInfo: human, Value: 2},
+	}}
+	ignore, bots := []string{"arista ci"}, []string{"Zuul"}
+
+	cr := countedVotes("Code-Review", label, bots, ignore)
+	if len(cr.All) != 1 || cr.Approved == nil || cr.Approved.AccountID != 4 || ansiStrip(voteCell(cr, 4, false)) != "  +2" {
+		t.Fatalf("Code-Review: %+v", cr)
+	}
+	v := countedVotes("Verified", label, bots, ignore)
+	if len(v.All) != 3 || ansiStrip(voteCell(v, 4, false)) != "+2-1" {
+		t.Fatalf("Verified: %+v", v)
+	}
+}
+
 func ansiStrip(s string) string { return ansi.Strip(s) }
 
 func TestLoadMoreLive(t *testing.T) {

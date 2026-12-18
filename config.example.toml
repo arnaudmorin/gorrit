@@ -35,6 +35,11 @@ url = "https://bugs.launchpad.net/bugs/{id}"
 [messages]
 bots = ["Zuul"]
 
+# Accounts whose votes the change list ignores. Code-Review votes from CI
+# accounts and the bots above are always ignored there.
+[votes]
+ignore = ["Arista CI"]
+
 # Tabs of the change list, one Gerrit query each. Any search operator works:
 # https://gerrit-review.googlesource.com/Documentation/user-search.html
 [[filters]]

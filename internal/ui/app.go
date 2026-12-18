@@ -39,6 +39,7 @@ type Options struct {
 	Filters     []config.Filter
 	BugURL      string
 	Bots        []string
+	IgnoreVotes []string
 
 	ReviewName    string
 	ReviewCommand string
@@ -50,6 +51,7 @@ func New(client *gerrit.Client, opts Options) Model {
 	reviews := newReviewStore(opts.ReviewName, opts.ReviewCommand, opts.ReviewAsk, opts.ReviewDir)
 	list := newList(client, opts.Filters)
 	list.reviews = reviews
+	list.bots, list.ignoreVotes = opts.Bots, opts.IgnoreVotes
 	detail := newDetail(client, opts.BugURL, opts.Bots)
 	detail.reviews = reviews
 	return Model{

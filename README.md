@@ -47,6 +47,10 @@ being the bottom of a chain of three, coloured per chain so its members stand
 out. Members of a chain are listed together, top first, and the chain sits
 where its most recently updated member would.
 
+A yellow `●` marks changes with unresolved comments. The vote columns skip
+Code-Review votes from CI and bot accounts, and every vote from the accounts
+listed in `[votes] ignore` of the config.
+
 | Key | Action |
 | --- | --- |
 | `j` `k` | move |
