@@ -90,7 +90,8 @@ threads and `c` then replies. A click selects a thread or moves the cursor to
 a line. `u` reuses the AI review note on the cursor line (or the clicked
 note) as your own comment: the composer opens with its text, edit it and
 send. Replies and comments are published right away. `A` (or `c` on a
-clicked note) asks the AI a follow-up question about that note, see
+clicked note) asks the AI a follow-up question about that note; on any other
+line, `A` asks about that line, even without a review. See
 [AI review](#ai-review).
 
 `]` opens the diff against the parent. On a change with several patch sets,
@@ -134,21 +135,28 @@ note, after your question, and further questions carry the conversation so
 far. Questions and answers stay local, next to the review in your cache
 directory, and are dropped when the change is reviewed again.
 
+`A` on a diff line without a note starts a conversation on that line, for
+instance to ask why it is there; no review is needed. It shows under the
+line like a note, `A` there or `c` on it asks more, and `u` turns the last
+answer into your comment. Line conversations are kept in the cache directory
+too and are dropped when a new patch set is uploaded.
+
 A `Verdict: +1` or `Verdict: -1` line in the review shows next to the
 marker in the list, `✓ claude +1`, and in the title of the review on the
 summary page.
 
 The command and its label are set in `[review]`, with the same placeholders
-as `[diff]`; what it prints is the review. `ask` answers follow-up
-questions: it receives on stdin the review, the finding, the conversation,
-the new question and then the patch, and prints the answer. The defaults
+as `[diff]`; what it prints is the review. `ask` answers questions on a
+finding or a diff line: it receives on stdin the review and the finding, or
+the line, the conversation, the new question and then the patch, and prints
+the answer. The defaults
 are:
 
 ```toml
 [review]
 name = "claude"
 command = 'claude -p "Review this Gerrit change, its patch is on stdin. ... ending with a line Verdict: +1 or Verdict: -1. Then give each finding as its own paragraph starting with path:line: ..."'
-ask = 'claude -p "You reviewed a Gerrit change. Your review, the finding being discussed, ... and the patch are on stdin. Answer the question concisely in plain text."'
+ask = 'claude -p "You are helping to review a Gerrit change. Your earlier review and the finding being discussed, or the line of code the question is about, ... and the patch are on stdin. Answer the question concisely in plain text."'
 ```
 
 ## Development

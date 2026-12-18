@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,7 +31,7 @@ func (k composeKind) placeholder() string {
 	case composeMessage:
 		return "Write a message on the change…"
 	case composeAsk:
-		return "Ask about this finding, the answer stays local…"
+		return "Ask a question, the answer stays local…"
 	}
 	return "Write your reply…"
 }
@@ -60,11 +61,22 @@ func (m detailModel) startMessage() (detailModel, tea.Cmd) {
 
 // startAsk opens the composer for a question on the note at index i.
 func (m detailModel) startAsk(i int) (detailModel, tea.Cmd) {
-	if r := m.reviews.byID[m.id]; r != nil && r.asking(i) {
+	n := m.notes()
+	if waiting(n.chat[i]) {
 		m.notice = styleMuted.Render(m.reviews.name + " is still answering ")
 		return m, nil
 	}
-	m.askNote = i
+	if it := n.items[i]; it.asked {
+		return m.startAskLine(lineAnchor{it.path, it.side, it.line}, it.text)
+	}
+	m.askNote, m.askAt = i, nil
+	return m.openComposer(composeAsk, "")
+}
+
+// startAskLine opens the composer for a question on line a, code being its
+// text.
+func (m detailModel) startAskLine(a lineAnchor, code string) (detailModel, tea.Cmd) {
+	m.askAt, m.askCode = &a, code
 	return m.openComposer(composeAsk, "")
 }
 
@@ -105,10 +117,18 @@ func (m detailModel) updateCompose(msg tea.KeyMsg) (detailModel, tea.Cmd) {
 			return m, nil
 		}
 		if m.composeKind == composeAsk {
-			cmd := m.reviews.ask(m.client, m.id, m.askNote, text)
+			var cmd tea.Cmd
+			if a := m.askAt; a != nil {
+				cmd = m.reviews.askLine(m.client, m.id, m.change.CurrentRevisionNumber, *a, m.askCode, text)
+				m.note = slices.IndexFunc(m.notes().items, func(n reviewNote) bool {
+					return n.asked && lineAnchor{n.path, n.side, n.line} == *a
+				})
+			} else {
+				cmd = m.reviews.ask(m.client, m.id, m.askNote, text)
+				m.note = m.askNote
+			}
 			m.closeComposer()
 			m.notice = styleYellow.Render(m.reviews.name + " is thinking… ")
-			m.note = m.askNote
 			m.refreshContent()
 			m.scrollToNote()
 			return m, cmd
@@ -156,7 +176,9 @@ func (m detailModel) composeView() string {
 		header = rule(fmt.Sprintf("Message on change %d", m.change.Number), m.width)
 	case composeAsk:
 		where := ""
-		if items := m.notes().items; m.askNote < len(items) {
+		if m.askAt != nil {
+			where = " about " + m.askAt.String()
+		} else if items := m.notes().items; m.askNote < len(items) {
 			where = fmt.Sprintf(" about %s:%d", items[m.askNote].path, items[m.askNote].line)
 		}
 		header = rule(fmt.Sprintf("Ask %s%s · stays local", m.reviews.name, where), m.width)

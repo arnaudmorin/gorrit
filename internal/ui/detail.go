@@ -79,9 +79,11 @@ type detailModel struct {
 
 	composing   bool
 	composeKind composeKind
-	replyTo     thread     // composeReply
-	commentAt   lineAnchor // composeComment
-	askNote     int        // composeAsk
+	replyTo     thread      // composeReply
+	commentAt   lineAnchor  // composeComment
+	askNote     int         // composeAsk
+	askAt       *lineAnchor // composeAsk on a line, not a review note
+	askCode     string
 	unresolved  bool
 	sending     bool
 	compose     textarea.Model
@@ -373,17 +375,43 @@ func (m detailModel) useNote() (detailModel, tea.Cmd) {
 		m.notice = styleMuted.Render("this note is not on a diff line ")
 		return m, nil
 	}
-	return m.startNewComment(m.diffAnchors[line], m.notes().items[i].text)
+	text := m.notes().items[i].text
+	if m.notes().items[i].asked {
+		text = ""
+		for _, e := range m.notes().chat[i] {
+			if e.State == reviewDone {
+				text = e.Answer
+			}
+		}
+	}
+	return m.startNewComment(m.diffAnchors[line], text)
 }
 
 // askAboutNote opens the composer for a question on the selected note, else the
-// one on the cursor line.
+// one on the cursor line, else on the cursor line itself.
 func (m detailModel) askAboutNote() (detailModel, tea.Cmd) {
-	i := m.noteToUse()
-	if i < 0 {
-		return m, nil
+	if i := m.noteToUse(); i >= 0 {
+		return m.startAsk(i)
 	}
-	return m.startAsk(i)
+	if a := m.cursorAnchor(); a != nil {
+		return m.startAskLine(*a, m.lineText(*a))
+	}
+	return m, nil
+}
+
+// lineText is the code on the diff line of a.
+func (m detailModel) lineText(a lineAnchor) string {
+	for _, f := range m.files {
+		if f.path != a.path {
+			continue
+		}
+		for _, l := range f.lines {
+			if (a.side == "PARENT" && l.kind == '-' && l.old == a.line) || (a.side == "REVISION" && l.kind != '-' && l.new == a.line) {
+				return l.text
+			}
+		}
+	}
+	return ""
 }
 
 // scrollToNote brings the end of the selected note into view, where the
@@ -706,6 +734,8 @@ func (m detailModel) View() string {
 		}
 		if m.noteToUse() >= 0 {
 			items = append(items, keyHint{"A", "ask " + m.reviews.name}, keyHint{"u", "use " + m.reviews.name + " note"})
+		} else if m.cursorAnchor() != nil {
+			items = append(items, keyHint{"A", "ask " + m.reviews.name + " about the line"})
 		}
 		if len(m.visibleThreads()) > 0 {
 			items = append(items, keyHint{"n/N", "threads"})

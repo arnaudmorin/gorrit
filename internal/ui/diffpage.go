@@ -110,6 +110,9 @@ func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit
 			continue
 		}
 		a := lineAnchor{path, "REVISION", n.line}
+		if n.asked {
+			a.side = n.side
+		}
 		notesByPath[path] = append(notesByPath[path], i)
 		notesAt[a] = append(notesAt[a], i)
 	}
@@ -165,7 +168,9 @@ func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit
 		if w.lines == cursor {
 			header = styleAccent.Render("▌") + header
 		}
+		at := w.lines
 		w.writeln(header)
+		emitNotes(notesAt[lineAnchor{path: f.path}], at)
 		for _, i := range byPath[f.path] {
 			if ts[i].root().Line == 0 {
 				emit([]int{i})
@@ -222,6 +227,7 @@ func renderDiff(files []diffFile, ts []thread, notes reviewNotes, change *gerrit
 			}
 			if l.old > 0 && base == 0 {
 				emit(byAnchor[lineAnchor{f.path, "PARENT", l.old}])
+				emitNotes(notesAt[lineAnchor{f.path, "PARENT", l.old}], at)
 			}
 		}
 		var leftover []int
@@ -286,12 +292,23 @@ func matchPath(files []diffFile, path string) string {
 func renderNote(w *lineWriter, notes reviewNotes, i int, withPath, selected bool, width int) {
 	n, name := notes.items[i], notes.name
 	where := fmt.Sprintf("L%d", n.line)
+	if n.side == "PARENT" {
+		where = "old " + where
+	}
 	if withPath {
 		where = fmt.Sprintf("%s:%d", n.path, n.line)
 	}
+	if n.line == 0 {
+		where = "file"
+	}
+	use := "u use as my comment"
+	if n.asked {
+		where = "your question on " + where
+		use = "u use the answer as my comment"
+	}
 	gutter, hint := "  ", ""
 	if selected {
-		gutter, hint = styleAccent.Render("▌ "), styleMuted.Render("  c ask "+name+" · u use as my comment")
+		gutter, hint = styleAccent.Render("▌ "), styleMuted.Render("  c ask "+name+" · "+use)
 	}
 	w.writeln(gutter + styleBot.Render("✦ "+name) + styleMuted.Render(" · "+where) + hint)
 	body := func(text string, style lipgloss.Style) {
@@ -301,7 +318,9 @@ func renderNote(w *lineWriter, notes reviewNotes, i int, withPath, selected bool
 			}
 		}
 	}
-	body(n.text, lipgloss.NewStyle())
+	if !n.asked {
+		body(n.text, lipgloss.NewStyle())
+	}
 	for _, e := range notes.chat[i] {
 		w.writeln(styleBot.Render("    │"))
 		w.writeln(styleBot.Render("    │ ") + styleAccent.Bold(true).Render("you ›"))

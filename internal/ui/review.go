@@ -42,6 +42,7 @@ type reviewStore struct {
 	askCommand string
 	dir        string
 	byID       map[string]*aiReview
+	lines      map[string]*lineChats
 	frame      int
 	ticking    bool
 }
@@ -60,7 +61,7 @@ type reviewTickMsg struct{}
 var spinnerFrames = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 func newReviewStore(name, command, askCommand, dir string) *reviewStore {
-	s := &reviewStore{name: name, command: command, askCommand: askCommand, dir: dir, byID: map[string]*aiReview{}}
+	s := &reviewStore{name: name, command: command, askCommand: askCommand, dir: dir, byID: map[string]*aiReview{}, lines: map[string]*lineChats{}}
 	s.loadSaved()
 	return s
 }
@@ -129,6 +130,13 @@ func (s *reviewStore) running() bool {
 	for _, r := range s.byID {
 		if r.state == reviewRunning || r.askingAny() {
 			return true
+		}
+	}
+	for _, lc := range s.lines {
+		for _, c := range lc.Items {
+			if waiting(c.Chat) {
+				return true
+			}
 		}
 	}
 	return false
@@ -269,11 +277,15 @@ func verdictStyle(v string) lipgloss.Style {
 	return styleRed
 }
 
-// reviewNote is a remark of the review about one line of the new side.
+// reviewNote is a remark of the review about one line of the new side, or
+// with asked a conversation the reviewer started on a line of side, text
+// being that line.
 type reviewNote struct {
-	path string
-	line int
-	text string
+	path  string
+	side  string
+	line  int
+	text  string
+	asked bool
 }
 
 // reviewNotes are the line remarks of a review, labelled with the tool name.
@@ -313,12 +325,21 @@ func parseNotes(output string) []reviewNote {
 	return notes
 }
 
-// notes returns the line remarks of the review of id when it covers patchSet.
+// notes returns the line remarks of the review of id when it covers
+// patchSet, then the line conversations on patchSet.
 func (s *reviewStore) notes(id string, patchSet int) reviewNotes {
-	out := reviewNotes{name: s.name, spinner: s.spinner()}
+	out := reviewNotes{name: s.name, spinner: s.spinner(), chat: map[int][]exchange{}}
 	if r := s.byID[id]; r != nil && r.state == reviewDone && r.patchSet == patchSet {
 		out.items = parseNotes(r.output)
-		out.chat = r.chat
+		for i := range out.items {
+			out.chat[i] = r.chat[i]
+		}
+	}
+	if lc := s.lineChatsOf(id); lc.PatchSet == patchSet {
+		for _, c := range lc.Items {
+			out.chat[len(out.items)] = c.Chat
+			out.items = append(out.items, reviewNote{path: c.Path, side: c.Side, line: c.Line, text: c.Code, asked: true})
+		}
 	}
 	return out
 }

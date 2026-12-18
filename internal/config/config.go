@@ -20,7 +20,7 @@ const (
 
 	DefaultReviewName    = "claude"
 	DefaultReviewCommand = `claude -p "Review this Gerrit change, its patch is on stdin. Start with a short summary of the change and whether it deserves a +1, ending with a line Verdict: +1 or Verdict: -1. Then give each finding as its own paragraph starting with path:line: where line is in the new version of the file, most important first. Be concise and answer in plain text."`
-	DefaultAskCommand    = `claude -p "You reviewed a Gerrit change. Your review, the finding being discussed, the conversation so far, a new question from the reviewer and the patch are on stdin. Answer the question concisely in plain text."`
+	DefaultAskCommand    = `claude -p "You are helping to review a Gerrit change. Your earlier review and the finding being discussed, or the line of code the question is about, the conversation so far, a new question from the reviewer and the patch are on stdin. Answer the question concisely in plain text."`
 )
 
 // ErrNotFound means no config file exists and no URL was given by environment.
@@ -59,9 +59,10 @@ func (d Diff) CommandOrDefault() string {
 
 // Review configures the AI review run by the "a" key. Command runs in the
 // background like the diff command, with the same placeholders, and what it
-// prints is the review. Name labels it in the UI. Ask answers follow-up
-// questions on a finding: it gets the review, the finding, the conversation
-// and the question on stdin, then the patch, and prints the answer.
+// prints is the review. Name labels it in the UI. Ask answers questions
+// on a finding or a diff line: it gets the review and the finding, or the
+// line, the conversation and the question on stdin, then the patch, and
+// prints the answer.
 type Review struct {
 	Name    string `toml:"name"`
 	Command string `toml:"command"`
